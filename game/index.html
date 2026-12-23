@@ -1,172 +1,391 @@
-<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Betta Kart — Aquarium Grand Prix</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#041e33;color:#eaf7ff;font-family:Inter,system-ui,Segoe UI,Arial,sans-serif;overflow:hidden}
-#wrap{height:100vh;display:grid;place-items:center;background:radial-gradient(900px 600px at 50% -10%,#0d5b86,#041e33 65%)}
-#stage{position:relative;width:min(1180px,98vw);aspect-ratio:16/10;max-height:97vh}
-canvas{width:100%;height:100%;display:block;border-radius:18px;box-shadow:0 24px 70px #0009,0 0 0 3px #ffffff22;background:#073a5c}
-.hud{position:absolute;inset:0;pointer-events:none}
-.pill{position:absolute;background:#03263ed9;border:1px solid #8fe3ff55;border-radius:14px;padding:9px 13px;backdrop-filter:blur(4px);font-weight:800;letter-spacing:.02em}
-#title{top:14px;left:16px;font-size:22px}#title small{display:block;font-size:11px;color:#9fdcff;letter-spacing:.22em}
-#lap{top:14px;right:16px;text-align:right;font-size:20px}#lap small{display:block;color:#9fdcff;font-size:11px}
-#pos{left:16px;bottom:14px;font-size:30px}#pos small{font-size:13px;color:#9fdcff}
-#item{right:16px;bottom:14px;font-size:17px;text-align:center;min-width:150px}#item b{font-size:25px;display:block}
-#msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center}
-#card{background:#03263ee8;border:2px solid #8fe3ff66;border-radius:22px;padding:26px 38px;box-shadow:0 20px 60px #000a;max-width:620px}
-#card h1{margin:0 0 6px;font-size:44px}#card p{margin:7px 0;color:#c8ecff;line-height:1.45}
-.key{display:inline-block;background:#eaf7ff;color:#06324f;border-radius:6px;padding:1px 8px;font-weight:900;margin:0 2px}
-#big{font-size:92px;font-weight:1000;text-shadow:0 8px 30px #000}
-.hidden{display:none!important}
-</style></head><body><div id="wrap"><div id="stage">
-<canvas id="c" width="1180" height="738"></canvas>
-<div class="hud">
-<div class="pill" id="title">🐠 BETTA KART<small>AQUARIUM GRAND PRIX</small></div>
-<div class="pill" id="lap">LAP 1 / 3<small>00:00.0</small></div>
-<div class="pill" id="pos">8<small>th / 8</small></div>
-<div class="pill" id="item">ITEM<b>—</b><span style="font-size:11px;color:#9fdcff">SPACE to use</span></div>
-<div id="msg"><div id="card">
-<h1>🏁 Betta Kart</h1><p><b>Nathan the sunglasses betta</b> races 7 aquarium rivals over <b>3 laps</b>.</p>
-<p><span class="key">↑</span><span class="key">W</span> accelerate &nbsp; <span class="key">←</span><span class="key">→</span> steer &nbsp; <span class="key">↓</span> brake &nbsp; <span class="key">SPACE</span> item</p>
-<p>Grab glowing item bubbles: 🌶️ Chili Boost · 🫧 Bubble Shield · 🦑 Ink Splash.<br>Hit boost pads, dodge coral, cross the finish first!</p>
-<p style="font-size:20px"><b>Press ENTER to race</b></p></div>
-<div id="big" class="hidden"></div></div>
-</div></div></div>
+  html, body { margin: 0; padding: 0; background: #06283d; overflow: hidden; }
+  #wrap { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+  canvas { background: #0a4d6e; box-shadow: 0 0 60px rgba(0,0,0,.55); }
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="cv" width="1280" height="720"></canvas></div>
 <script>
-const cv=document.getElementById('c'),x=cv.getContext('2d'),W=1180,H=738;
-const $=id=>document.getElementById(id);
-// Track centreline: closed Catmull-Rom through control points
-const CP=[[590,128],[860,118],[1010,220],[985,400],[820,470],[845,610],[620,640],[420,585],[300,650],[150,575],[150,420],[300,360],[210,230],[360,140]];
-function catmull(p0,p1,p2,p3,t){const t2=t*t,t3=t2*t;return[.5*((2*p1[0])+(-p0[0]+p2[0])*t+(2*p0[0]-5*p1[0]+4*p2[0]-p3[0])*t2+(-p0[0]+3*p1[0]-3*p2[0]+p3[0])*t3),.5*((2*p1[1])+(-p0[1]+p2[1])*t+(2*p0[1]-5*p1[1]+4*p2[1]-p3[1])*t2+(-p0[1]+3*p1[1]-3*p2[1]+p3[1])*t3)]}
-const TRACK=[];for(let i=0;i<CP.length;i++)for(let j=0;j<28;j++){const p=catmull(CP[(i+CP.length-1)%CP.length],CP[i],CP[(i+1)%CP.length],CP[(i+2)%CP.length],j/28);TRACK.push(p)}
-const N=TRACK.length,ROAD=118;
-function tp(i){return TRACK[((i%N)+N)%N]}
-function tang(i){const a=tp(i-2),b=tp(i+2);let dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy)||1;return[dx/l,dy/l]}
-function nearest(px,py,hint){let best=1e18,bi=hint;for(let d=-40;d<=40;d++){const i=hint+d,p=tp(i),dd=(p[0]-px)**2+(p[1]-py)**2;if(dd<best){best=dd;bi=i}}return[((bi%N)+N)%N,Math.sqrt(best)]}
-const NAMES=['Nathan','Coral','Mango','Pico','Luna','Bimo','Sasha','Kiko'];
-const COLORS=['#ff3355','#ff8a3d','#ffd23d','#37d67a','#3dc6ff','#8b6bff','#ff6bd5','#e8f6ff'];
-const ITEMS=[['🌶️','Chili Boost'],['🫧','Bubble Shield'],['🦑','Ink Splash']];
-let state='menu',count=0,raceT=0,finishOrder=[],keys={},bubbles=[],pads=[],corals=[],racers=[],shake=0,particles=[];
-function makeRacers(){racers=[];for(let i=0;i<8;i++){const back=Math.floor(i/2)*34+26,side=i%2?26:-26;const idx=-back/6;const p=tp(Math.round(idx)),t=tang(Math.round(idx));racers.push({name:NAMES[i],col:COLORS[i],me:i===0,x:p[0]-t[1]*side,y:p[1]+t[0]*side,a:Math.atan2(t[1],t[0]),v:0,idx:((Math.round(idx)%N)+N)%N,prog:idx,lap:1,item:null,boost:0,shield:0,spin:0,skill:.86+Math.random()*.16,off:(Math.random()*2-1)*34,fin:0})}
- bubbles=[];for(let i=0;i<14;i++){const idx=Math.floor(i*N/14)+12,p=tp(idx),t=tang(idx),s=(i%3-1)*30;bubbles.push({x:p[0]-t[1]*s,y:p[1]+t[0]*s,idx,taken:0})}
- pads=[.18,.47,.78].map(f=>{const idx=Math.floor(f*N),p=tp(idx);return{x:p[0],y:p[1],idx,a:Math.atan2(tang(idx)[1],tang(idx)[0])}});
- corals=[];let seed=7;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
- for(let i=0;i<90;i++){const px=40+rnd()*1100,py=40+rnd()*660;let m=1e9;for(let j=0;j<N;j+=4){const p=TRACK[j];m=Math.min(m,(p[0]-px)**2+(p[1]-py)**2)}if(m>(ROAD/2+34)**2)corals.push({x:px,y:py,r:8+rnd()*20,c:['#ff6b8a','#ff9f43','#b06bff','#2ee6a8'][i%4],k:i%3})}
- finishOrder=[];raceT=0;particles=[]}
-makeRacers();
-addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=1;if([' ','arrowup','arrowdown','arrowleft','arrowright'].includes(e.key.toLowerCase()))e.preventDefault();
- if(e.key==='Enter'&&(state==='menu'||state==='done')){makeRacers();state='count';count=3.6;$('card').classList.add('hidden');$('big').classList.remove('hidden')}
- if(e.key===' '&&state==='race')useItem(racers[0])});
-addEventListener('keyup',e=>keys[e.key.toLowerCase()]=0);
-function useItem(r){if(!r.item||r.fin)return;const it=r.item;r.item=null;
- if(it===0){r.boost=1.6;burst(r.x,r.y,'#ffb03d',18)}
- if(it===1){r.shield=5;burst(r.x,r.y,'#9feaff',14)}
- if(it===2){let hit=0;for(const o of racers){if(o!==r&&o.prog>r.prog&&o.prog-r.prog<90&&!o.fin){if(o.shield>0)o.shield=0;else{o.spin=1.1;o.v*=.25}hit++}}burst(r.x,r.y,'#2b2b55',22);if(r.me)shake=6}}
-function burst(px,py,c,n){for(let i=0;i<n;i++)particles.push({x:px,y:py,vx:(Math.random()-.5)*220,vy:(Math.random()-.5)*220,l:.6,c})}
-function fmt(t){const m=Math.floor(t/60),s=t-m*60;return String(m).padStart(2,'0')+':'+s.toFixed(1).padStart(4,'0')}
-function step(dt){
- if(state==='count'){count-=dt;$('big').textContent=count>0.6?Math.ceil(count-0.6):'GO!';if(count<=0){state='race';setTimeout(()=>$('big').classList.add('hidden'),450)}}
- if(state!=='race')return;raceT+=dt;
- for(const r of racers){if(r.fin){r.v*=.98;r.x+=Math.cos(r.a)*r.v*dt;r.y+=Math.sin(r.a)*r.v*dt;continue}
-  const[ni,dist]=nearest(r.x,r.y,r.idx);let dIdx=ni-r.idx;if(dIdx>N/2)dIdx-=N;if(dIdx<-N/2)dIdx+=N;r.prog+=dIdx;r.idx=ni;
-  r.lap=Math.min(3,Math.floor(Math.max(0,r.prog)/N)+1);
-  if(r.prog>=3*N){r.fin=++finishOrder.length;finishOrder.push(r);if(r.me){state='done';showDone()}continue}
-  const offRoad=dist>ROAD/2-8;
-  let steer=0,throttle=0;
-  if(r.me){throttle=(keys.arrowup||keys.w)?1:0;steer=((keys.arrowright||keys.d)?1:0)-((keys.arrowleft||keys.a)?1:0);if(keys.arrowdown||keys.s)r.v-=260*dt}
-  else{const ahead=tp(r.idx+16),t=tang(r.idx+16),tx=ahead[0]-t[1]*r.off,ty=ahead[1]+t[0]*r.off;let da=Math.atan2(ty-r.y,tx-r.x)-r.a;while(da>Math.PI)da-=2*Math.PI;while(da<-Math.PI)da+=2*Math.PI;steer=Math.max(-1,Math.min(1,da*2.4));throttle=1;
-   if(r.item!==null&&Math.random()<dt*.25)useItem(r);if(Math.random()<dt*.05)r.off=(Math.random()*2-1)*36}
-  const maxV=(r.me?318:300*r.skill)*(offRoad?.45:1)+(r.boost>0?150:0);
-  if(r.spin>0){r.spin-=dt;r.a+=9*dt;r.v*=.96}
-  else{r.a+=steer*2.55*dt*Math.min(1,Math.abs(r.v)/130)*(r.v<0?-1:1);
-   if(throttle)r.v+=255*dt;else r.v-=90*dt;r.v-=r.v*.55*dt;r.v=Math.max(-70,Math.min(maxV,r.v))}
-  r.boost=Math.max(0,r.boost-dt);r.shield=Math.max(0,r.shield-dt);
-  r.x+=Math.cos(r.a)*r.v*dt;r.y+=Math.sin(r.a)*r.v*dt;
-  r.x=Math.max(18,Math.min(W-18,r.x));r.y=Math.max(18,Math.min(H-18,r.y));
-  for(const p of pads)if(Math.hypot(p.x-r.x,p.y-r.y)<30&&r.boost<=0){r.boost=.9;if(r.me)burst(r.x,r.y,'#ffe45e',10)}
-  for(const b of bubbles)if(!b.taken&&Math.hypot(b.x-r.x,b.y-r.y)<26){b.taken=4;if(r.item===null)r.item=Math.floor(Math.random()*3);burst(b.x,b.y,'#bffcff',10)}
- }
- for(const b of bubbles)b.taken=Math.max(0,b.taken-dt);
- // gentle kart-kart bumps
- for(let i=0;i<8;i++)for(let j=i+1;j<8;j++){const a=racers[i],b=racers[j],dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy);if(d>0&&d<34){const push=(34-d)/2;a.x-=dx/d*push;a.y-=dy/d*push;b.x+=dx/d*push;b.y+=dy/d*push;const tv=a.v;a.v=b.v*.92;b.v=tv*.92}}
- particles=particles.filter(p=>(p.l-=dt)>0);for(const p of particles){p.x+=p.vx*dt;p.y+=p.vy*dt}
- const me=racers[0],rank=1+racers.filter(r=>r!==me&&(r.fin?true:r.prog>me.prog)).length;
- $('lap').innerHTML=`LAP ${me.lap} / 3<small>${fmt(raceT)} · best line = boost pads ⚡</small>`;
- $('pos').innerHTML=`${rank}<small>${['st','nd','rd'][rank-1]||'th'} / 8</small>`;
- $('item').innerHTML=me.item===null?'ITEM<b>—</b><span style="font-size:11px;color:#9fdcff">grab a bubble ○</span>':`ITEM<b>${ITEMS[me.item][0]}</b><span style="font-size:11px;color:#9fdcff">${ITEMS[me.item][1]} · SPACE</span>`;
+"use strict";
+// Betta Kart — Aquarium Grand Prix
+// Nathan the sunglasses betta races 7 rival karts around a glass aquarium
+// circuit: 3 laps, grid start, item bubbles, boost pads, chequered finish.
+// Arrow keys / WASD drive, Space uses an item, Enter starts.
+// ?demo=1 drops straight into a mid-race autopilot for screenshots.
+
+const cv = document.getElementById("cv");
+const ctx = cv.getContext("2d");
+const W = cv.width, H = cv.height;
+const DEMO = new URLSearchParams(location.search).has("demo");
+const TAU = Math.PI * 2;
+
+// ---------- track: a closed Catmull-Rom loop through control points ----------
+const CTRL = [
+  [240, 520], [420, 600], [700, 585], [940, 610], [1100, 500],
+  [1050, 330], [1130, 190], [950, 110], [700, 170], [470, 105],
+  [300, 160], [165, 300], [215, 420]
+];
+function splinePoint(t) {
+  const n = CTRL.length;
+  const seg = Math.floor(t * n) % n;
+  const u = t * n - Math.floor(t * n);
+  const p0 = CTRL[(seg + n - 1) % n], p1 = CTRL[seg];
+  const p2 = CTRL[(seg + 1) % n], p3 = CTRL[(seg + 2) % n];
+  const cr = (a, b, c, d) => 0.5 * ((2 * b) + (-a + c) * u +
+    (2 * a - 5 * b + 4 * c - d) * u * u + (-a + 3 * b - 3 * c + d) * u * u * u);
+  return [cr(p0[0], p1[0], p2[0], p3[0]), cr(p0[1], p1[1], p2[1], p3[1])];
 }
-function showDone(){const me=racers[0];$('msg').style.display='grid';$('big').classList.add('hidden');const c=$('card');c.classList.remove('hidden');
- c.innerHTML=`<h1>${me.fin===1?'🏆 You win!':'🏁 Finished '+me.fin+(['st','nd','rd'][me.fin-1]||'th')}</h1><p>Time <b>${fmt(raceT)}</b> · Nathan ${me.fin===1?'takes the Aquarium Grand Prix!':'will get them next race.'}</p><p>${finishOrder.map((r,i)=>(i+1)+'. '+r.name).join(' &nbsp; ')}</p><p style="font-size:19px"><b>Press ENTER to race again</b></p>`}
-function roadPath(){x.beginPath();TRACK.forEach((p,i)=>i?x.lineTo(p[0],p[1]):x.moveTo(p[0],p[1]));x.closePath()}
-function drawKart(r){x.save();x.translate(r.x,r.y);
- x.fillStyle='#0007';x.beginPath();x.ellipse(3,7,24,13,0,0,7);x.fill();x.rotate(r.a);
- if(r.boost>0){x.fillStyle='#ffb03d';x.beginPath();x.moveTo(-22,0);x.lineTo(-44-Math.random()*16,-7);x.lineTo(-38,0);x.lineTo(-44-Math.random()*16,7);x.closePath();x.fill();
-  x.fillStyle='#fff3b0';x.beginPath();x.moveTo(-22,0);x.lineTo(-34,-4);x.lineTo(-34,4);x.closePath();x.fill()}
- // wheels
- x.fillStyle='#12202e';[[-13,-15],[13,-15],[-13,15],[13,15]].forEach(w=>{x.beginPath();x.roundRect(w[0]-8,w[1]-5,16,10,4);x.fill();x.fillStyle='#d9f4ff';x.beginPath();x.arc(w[0],w[1],3,0,7);x.fill();x.fillStyle='#12202e'});
- // body
- const g=x.createLinearGradient(-22,0,24,0);g.addColorStop(0,r.col);g.addColorStop(1,'#ffffff');x.fillStyle=g;
- x.beginPath();x.moveTo(26,0);x.quadraticCurveTo(18,-14,-4,-14);x.lineTo(-20,-11);x.quadraticCurveTo(-26,0,-20,11);x.lineTo(-4,14);x.quadraticCurveTo(18,14,26,0);x.fill();
- x.strokeStyle='#06324f';x.lineWidth=2;x.stroke();
- x.fillStyle='#ffffffcc';x.beginPath();x.ellipse(13,0,9,6,0,0,7);x.fill(); // nose stripe
- // spoiler
- x.fillStyle=r.col;x.fillRect(-25,-16,7,32);x.strokeRect(-25,-16,7,32);
- // betta driver: flowing fins + body
- x.fillStyle=r.col;x.globalAlpha=.75;
- x.beginPath();x.moveTo(-6,0);x.quadraticCurveTo(-24,-20,-30,-6);x.quadraticCurveTo(-18,0,-30,8);x.quadraticCurveTo(-22,18,-6,4);x.closePath();x.fill();x.globalAlpha=1;
- x.beginPath();x.ellipse(0,0,13,9,0,0,7);x.fillStyle='#fff';x.fill();x.stroke();
- x.beginPath();x.ellipse(2,0,11,7.5,0,0,7);x.fillStyle=r.col;x.fill();
- if(r.me){x.fillStyle='#0b0b12';x.fillRect(3,-8,7,16);x.fillStyle='#3dc6ff';x.fillRect(8,-7,2,5);x.fillRect(8,2,2,5)} // sunglasses
- else{x.fillStyle='#fff';x.beginPath();x.arc(7,-3.5,2.6,0,7);x.arc(7,3.5,2.6,0,7);x.fill();x.fillStyle='#06324f';x.beginPath();x.arc(8,-3.5,1.3,0,7);x.arc(8,3.5,1.3,0,7);x.fill()}
- x.restore();
- if(r.shield>0){x.strokeStyle='#9feaffcc';x.lineWidth=3;x.beginPath();x.arc(r.x,r.y,30+Math.sin(performance.now()/140)*2,0,7);x.stroke();x.fillStyle='#bffcff33';x.fill()}
- // name tag
- x.font='800 12px system-ui';x.textAlign='center';const w=x.measureText(r.name).width+14;
- x.fillStyle=r.me?'#ff3355dd':'#03263eb8';x.beginPath();x.roundRect(r.x-w/2,r.y-46,w,17,8);x.fill();
- x.fillStyle='#fff';x.fillText((r.me?'★ ':'')+r.name,r.x,r.y-33)}
-function draw(){x.save();if(shake>0){x.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);shake*=.85}
- const g=x.createRadialGradient(590,360,80,590,370,760);g.addColorStop(0,'#0b6b96');g.addColorStop(1,'#04385c');x.fillStyle=g;x.fillRect(-10,-10,W+20,H+20);
- // sand patches + bubbles decor
- x.fillStyle='#e8d49a33';[[240,300,150],[900,300,130],[590,430,170],[420,120,110]].forEach(s=>{x.beginPath();x.ellipse(s[0],s[1],s[2],s[2]*.45,.4,0,7);x.fill()});
- const t=performance.now()/1000;x.strokeStyle='#ffffff38';for(let i=0;i<36;i++){const bx=(i*173)%W,by=H-((i*97+t*(14+i%9))%(H+40));x.beginPath();x.arc(bx,by,2+(i%4),0,7);x.stroke()}
- // coral & seaweed
- for(const c of corals){x.fillStyle=c.c;x.globalAlpha=.9;
-  if(c.k===0){for(let k=-2;k<=2;k++){x.beginPath();x.ellipse(c.x+k*c.r*.45,c.y-Math.abs(k)*-3,c.r*.32,c.r*(1-Math.abs(k)*.16),k*.35,0,7);x.fill()}}
-  else if(c.k===1){x.strokeStyle=c.c;x.lineWidth=5;x.lineCap='round';for(let k=-1;k<=1;k++){x.beginPath();x.moveTo(c.x+k*8,c.y+12);x.quadraticCurveTo(c.x+k*8+Math.sin(t*2+k)*7,c.y-8,c.x+k*8+Math.sin(t*2+k+1)*10,c.y-24);x.stroke()}}
-  else{x.beginPath();x.arc(c.x,c.y,c.r*.65,0,7);x.fill();x.fillStyle='#ffffff88';x.beginPath();x.arc(c.x-c.r*.2,c.y-c.r*.2,c.r*.2,0,7);x.fill()}
-  x.globalAlpha=1}
- // road: kerb, asphalt, centre dashes
- x.lineJoin=x.lineCap='round';
- roadPath();x.strokeStyle='#f4f8ff';x.lineWidth=ROAD+16;x.stroke();
- roadPath();x.strokeStyle='#ff5d73';x.lineWidth=ROAD+16;x.setLineDash([34,34]);x.stroke();x.setLineDash([]);
- roadPath();x.strokeStyle='#274b63';x.lineWidth=ROAD;x.stroke();
- roadPath();x.strokeStyle='#356582';x.lineWidth=ROAD-22;x.stroke();
- roadPath();x.strokeStyle='#ffffffb8';x.lineWidth=5;x.setLineDash([26,30]);x.stroke();x.setLineDash([]);
- // start/finish chequer
- const sp=tp(0),st=tang(0),sa=Math.atan2(st[1],st[0]);x.save();x.translate(sp[0],sp[1]);x.rotate(sa);
- for(let rI=0;rI<4;rI++)for(let cI=0;cI<8;cI++){x.fillStyle=(rI+cI)%2?'#0c1c2a':'#fff';x.fillRect(-14+rI*7,-ROAD/2+cI*(ROAD/8),7,ROAD/8)}
- x.restore();
- x.font='1000 15px system-ui';x.textAlign='center';x.fillStyle='#fff';x.save();x.translate(sp[0],sp[1]-ROAD/2-14);x.fillText('🏁 START / FINISH',0,0);x.restore();
- // boost pads
- for(const p of pads){x.save();x.translate(p.x,p.y);x.rotate(p.a);x.fillStyle='#ffd23d';x.strokeStyle='#b97d00';x.lineWidth=2;
-  x.beginPath();x.moveTo(-24,-24);x.lineTo(10,0);x.lineTo(-24,24);x.lineTo(-12,0);x.closePath();x.fill();x.stroke();
-  x.beginPath();x.moveTo(-2,-24);x.lineTo(32,0);x.lineTo(-2,24);x.lineTo(10,0);x.closePath();x.fill();x.stroke();x.restore()}
- // item bubbles
- for(const b of bubbles){if(b.taken)continue;const bob=Math.sin(t*3+b.idx)*3;
-  const bg=x.createRadialGradient(b.x-6,b.y-8+bob,2,b.x,b.y+bob,20);bg.addColorStop(0,'#ffffff');bg.addColorStop(.45,'#aef1ff99');bg.addColorStop(1,'#3dc6ff55');
-  x.fillStyle=bg;x.beginPath();x.arc(b.x,b.y+bob,19,0,7);x.fill();x.strokeStyle='#dff8ff';x.lineWidth=2;x.stroke();
-  x.font='19px system-ui';x.textAlign='center';x.fillText('?',b.x,b.y+bob+7)}
- for(const p of particles){x.globalAlpha=Math.max(0,p.l);x.fillStyle=p.c;x.beginPath();x.arc(p.x,p.y,4,0,7);x.fill()}x.globalAlpha=1;
- [...racers].sort((a,b)=>a.y-b.y).forEach(drawKart);
- // minimap
- x.fillStyle='#03263ec9';x.beginPath();x.roundRect(W-196,H-150,178,132,14);x.fill();x.strokeStyle='#8fe3ff55';x.stroke();
- x.save();x.translate(W-107,H-84);x.scale(.135,.135);x.translate(-590,-370);
- roadPath();x.strokeStyle='#9fdcff';x.lineWidth=26;x.stroke();
- for(const r of racers){x.fillStyle=r.col;x.beginPath();x.arc(r.x,r.y,r.me?34:24,0,7);x.fill();x.strokeStyle='#fff';x.lineWidth=7;x.stroke()}
- x.restore();x.fillStyle='#9fdcff';x.font='800 10px system-ui';x.textAlign='center';x.fillText('TRACK MAP',W-107,H-128);
- x.restore()}
-let last=performance.now();function loop(now){const dt=Math.min(.033,(now-last)/1000);last=now;step(dt);draw();requestAnimationFrame(loop)}requestAnimationFrame(loop);
-// screenshot/demo mode: ?demo=1 starts mid-race for judging screenshots
-if(new URLSearchParams(location.search).has('demo')){makeRacers();state='race';$('card').classList.add('hidden');
- racers.forEach((r,i)=>{r.prog=120-i*9;r.idx=(120-i*9+N)%N;const p=tp(r.idx),tg=tang(r.idx),s=(i%3-1)*26;r.x=p[0]-tg[1]*s;r.y=p[1]+tg[0]*s;r.a=Math.atan2(tg[1],tg[0]);r.v=270;r.lap=2});racers[0].item=0;racers[0].boost=1;raceT=64.2}
-</script></body></html>
+const SAMPLES = 900;
+const CENTER = [];
+for (let i = 0; i < SAMPLES; i++) CENTER.push(splinePoint(i / SAMPLES));
+function trackAt(prog) { // prog in laps -> {x, y, ang}
+  const f = ((prog % 1) + 1) % 1;
+  const i = Math.floor(f * SAMPLES) % SAMPLES;
+  const j = (i + 4) % SAMPLES;
+  const [x, y] = CENTER[i];
+  const ang = Math.atan2(CENTER[j][1] - y, CENTER[j][0] - x);
+  return { x, y, ang };
+}
+const ROAD_HALF = 52;
+
+// ---------- racers ----------
+const RIVAL_DEFS = [
+  ["Coral", "#ff7f6b"], ["Guppy", "#ffd166"], ["Mako", "#8ecae6"],
+  ["Pearl", "#f1fa8c"], ["Squid", "#c77dff"], ["Tetra", "#06d6a0"],
+  ["Urchin", "#ef476f"]
+];
+function makeKart(name, color, isPlayer, slot) {
+  return {
+    name, color, isPlayer,
+    prog: -0.012 - Math.floor(slot / 2) * 0.016, // grid rows behind the line
+    lane: (slot % 2 === 0 ? -0.45 : 0.45),
+    speed: 0, top: isPlayer ? 0.052 : 0.044 + Math.random() * 0.006,
+    item: null, boost: 0, shield: 0, ink: 0,
+    lap: 1, finished: false, finishTime: 0, wobble: Math.random() * TAU
+  };
+}
+let karts = [];
+function resetRace() {
+  karts = [makeKart("Nathan", "#e63946", true, 6)];
+  RIVAL_DEFS.forEach((d, i) => karts.push(makeKart(d[0], d[1], false, i < 6 ? i : 7)));
+  bubbles.forEach(b => { b.taken = false; b.timer = 0; });
+  raceTime = 0; state = "countdown"; countT = 3.2; banner = "";
+}
+
+// ---------- items ----------
+const ITEMS = ["Chili Boost", "Bubble Shield", "Ink Splash"];
+const bubbles = [];
+for (let i = 0; i < 10; i++) {
+  bubbles.push({ prog: 0.06 + i * 0.1, lane: [-0.5, 0, 0.5][i % 3], taken: false, timer: 0 });
+}
+const pads = [0.22, 0.47, 0.72, 0.93].map(p => ({ prog: p, lane: 0 }));
+
+let state = "title"; // title | countdown | race | done
+let raceTime = 0, countT = 0, banner = "", bannerT = 0;
+const keys = {};
+addEventListener("keydown", e => {
+  keys[e.key.toLowerCase()] = true;
+  if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(e.key.toLowerCase())) e.preventDefault();
+  if (e.key === "Enter" && state !== "race" && state !== "countdown") resetRace();
+  if (e.key === " " && state === "race") useItem(karts[0]);
+});
+addEventListener("keyup", e => { keys[e.key.toLowerCase()] = false; });
+
+function useItem(k) {
+  if (!k.item || k.finished) return;
+  if (k.item === "Chili Boost") k.boost = 2.2;
+  if (k.item === "Bubble Shield") k.shield = 6;
+  if (k.item === "Ink Splash") {
+    karts.forEach(o => {
+      if (o !== k && o.prog > k.prog && o.prog - k.prog < 0.09 && o.shield <= 0) o.ink = 2.5;
+    });
+  }
+  if (k.isPlayer) { banner = k.item + "!"; bannerT = 1.4; }
+  k.item = null;
+}
+
+function standings() {
+  return [...karts].sort((a, b) => b.prog - a.prog);
+}
+function playerPos() { return standings().indexOf(karts[0]) + 1; }
+
+function stepKart(k, dt) {
+  if (k.finished) { k.speed *= 0.98; k.prog += k.speed * dt; return; }
+  let target = k.top;
+  if (k.boost > 0) { target *= 1.55; k.boost -= dt; }
+  if (k.ink > 0) { target *= 0.45; k.ink -= dt; }
+  if (k.shield > 0) k.shield -= dt;
+  if (k.isPlayer && !DEMO) {
+    const up = keys["arrowup"] || keys["w"], down = keys["arrowdown"] || keys["s"];
+    const left = keys["arrowleft"] || keys["a"], right = keys["arrowright"] || keys["d"];
+    if (up) k.speed += 0.030 * dt; else k.speed -= 0.012 * dt;
+    if (down) k.speed -= 0.045 * dt;
+    k.speed = Math.max(0, Math.min(k.speed, target));
+    const steer = 1.5 * dt * Math.min(1, k.speed / 0.03 + 0.25);
+    if (left) k.lane -= steer;
+    if (right) k.lane += steer;
+  } else {
+    // AI / demo autopilot: ease toward top speed, wander lanes, grab items.
+    // Mild rubber-banding keeps the pack honest without deciding the race.
+    const gap = karts[0].prog - k.prog;
+    if (!k.isPlayer) target *= 1 + Math.max(-0.06, Math.min(0.09, gap * 0.35));
+    k.speed += (target - k.speed) * Math.min(1, dt * 0.9);
+    k.wobble += dt * (0.7 + (k.name.length % 3) * 0.23);
+    const want = Math.sin(k.wobble) * 0.62;
+    k.lane += (want - k.lane) * Math.min(1, dt * 0.8);
+    if (k.item && Math.random() < dt * 0.35) useItem(k);
+  }
+  k.lane = Math.max(-0.92, Math.min(0.92, k.lane));
+  if (Math.abs(k.lane) > 0.8) k.speed *= (1 - 0.25 * dt); // gravelly glass edge
+  k.prog += k.speed * dt;
+  const newLap = Math.floor(k.prog) + 1;
+  if (newLap > k.lap) {
+    k.lap = newLap;
+    if (k.isPlayer && k.lap <= 3) { banner = "Lap " + k.lap + " / 3"; bannerT = 1.6; }
+  }
+  if (k.prog >= 3 && !k.finished) {
+    k.finished = true; k.finishTime = raceTime;
+    if (k.isPlayer) { state = "done"; banner = "Finished P" + playerPos() + "!"; bannerT = 99; }
+  }
+  // item bubbles
+  for (const b of bubbles) {
+    if (b.taken) continue;
+    let d = Math.abs(((k.prog - b.prog) % 1 + 1.5) % 1 - 0.5);
+    if (d < 0.006 && Math.abs(k.lane - b.lane) < 0.42 && !k.item) {
+      k.item = ITEMS[Math.floor(Math.random() * ITEMS.length)];
+      b.taken = true; b.timer = 6;
+      if (k.isPlayer) { banner = "Got " + k.item + " — Space!"; bannerT = 1.4; }
+    }
+  }
+  for (const p of pads) {
+    let d = Math.abs(((k.prog - p.prog) % 1 + 1.5) % 1 - 0.5);
+    if (d < 0.005 && Math.abs(k.lane - p.lane) < 0.5) k.boost = Math.max(k.boost, 1.1);
+  }
+}
+
+// ---------- drawing ----------
+function drawTank(t) {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, "#0e6b96"); g.addColorStop(1, "#073b57");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  // light rays + rising bubbles
+  ctx.fillStyle = "rgba(255,255,255,0.05)";
+  for (let i = 0; i < 5; i++) {
+    const x = 120 + i * 260 + Math.sin(t * 0.3 + i) * 24;
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + 70, 0); ctx.lineTo(x + 190, H); ctx.lineTo(x + 60, H); ctx.fill();
+  }
+  ctx.strokeStyle = "rgba(255,255,255,0.35)"; ctx.lineWidth = 1.5;
+  for (let i = 0; i < 46; i++) {
+    const x = (i * 173) % W, y = H - ((t * (14 + i % 5 * 6) + i * 97) % (H + 30));
+    ctx.beginPath(); ctx.arc(x, y, 2 + (i % 4), 0, TAU); ctx.stroke();
+  }
+  // seaweed + coral along the tank floor
+  for (let i = 0; i < 26; i++) {
+    const x = (i * 211) % W, base = H - 6, hgt = 46 + (i % 5) * 16;
+    ctx.strokeStyle = i % 3 ? "#1d9e75" : "#ff8fa3"; ctx.lineWidth = 6; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(x, base);
+    ctx.quadraticCurveTo(x + Math.sin(t * 1.4 + i) * 13, base - hgt * 0.6, x + Math.sin(t * 1.4 + i + 1) * 18, base - hgt);
+    ctx.stroke();
+  }
+}
+function roadPath(half) {
+  ctx.beginPath();
+  for (let i = 0; i <= SAMPLES; i += 3) {
+    const p = trackAt(i / SAMPLES);
+    const nx = Math.cos(p.ang + Math.PI / 2), ny = Math.sin(p.ang + Math.PI / 2);
+    const x = p.x + nx * half, y = p.y + ny * half;
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+}
+function drawTrack() {
+  roadPath(ROAD_HALF + 9); ctx.fillStyle = "#e8dcc3"; ctx.fill(); // sandy rim
+  roadPath(ROAD_HALF); ctx.fillStyle = "#2b6f8e"; ctx.fill();     // glass road
+  roadPath(ROAD_HALF); ctx.strokeStyle = "rgba(255,255,255,.65)"; ctx.lineWidth = 3; ctx.stroke();
+  // centre dashes
+  ctx.fillStyle = "rgba(255,255,255,.5)";
+  for (let i = 0; i < 60; i++) {
+    const p = trackAt(i / 60);
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.ang); ctx.fillRect(-7, -2, 14, 4); ctx.restore();
+  }
+  // start/finish chequers at prog 0
+  const s = trackAt(0);
+  ctx.save(); ctx.translate(s.x, s.y); ctx.rotate(s.ang);
+  for (let r = 0; r < 2; r++) for (let c = 0; c < 8; c++) {
+    ctx.fillStyle = (r + c) % 2 ? "#111" : "#fff";
+    ctx.fillRect(-8 + r * 8, -ROAD_HALF + c * (ROAD_HALF * 2 / 8), 8, ROAD_HALF * 2 / 8);
+  }
+  ctx.restore();
+  // boost pads
+  for (const p of pads) {
+    const at = trackAt(p.prog);
+    const nx = Math.cos(at.ang + Math.PI / 2), ny = Math.sin(at.ang + Math.PI / 2);
+    ctx.save(); ctx.translate(at.x + nx * p.lane * ROAD_HALF, at.y + ny * p.lane * ROAD_HALF);
+    ctx.rotate(at.ang); ctx.fillStyle = "#ffb703";
+    ctx.beginPath(); ctx.moveTo(-14, -16); ctx.lineTo(16, 0); ctx.lineTo(-14, 16); ctx.lineTo(-4, 0); ctx.fill();
+    ctx.restore();
+  }
+  // item bubbles
+  for (const b of bubbles) {
+    if (b.taken) continue;
+    const at = trackAt(b.prog);
+    const nx = Math.cos(at.ang + Math.PI / 2), ny = Math.sin(at.ang + Math.PI / 2);
+    const x = at.x + nx * b.lane * ROAD_HALF, y = at.y + ny * b.lane * ROAD_HALF;
+    ctx.beginPath(); ctx.arc(x, y, 13, 0, TAU);
+    ctx.fillStyle = "rgba(168,230,255,.85)"; ctx.fill();
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = "#073b57"; ctx.font = "bold 15px system-ui"; ctx.textAlign = "center";
+    ctx.fillText("?", x, y + 5);
+  }
+}
+function drawKart(k, t) {
+  const at = trackAt(k.prog);
+  const nx = Math.cos(at.ang + Math.PI / 2), ny = Math.sin(at.ang + Math.PI / 2);
+  const x = at.x + nx * k.lane * ROAD_HALF, y = at.y + ny * k.lane * ROAD_HALF;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(at.ang);
+  if (k.boost > 0) { // chili flame
+    ctx.fillStyle = "#ff8500";
+    ctx.beginPath(); ctx.moveTo(-20, -6); ctx.lineTo(-38 - Math.random() * 12, 0); ctx.lineTo(-20, 6); ctx.fill();
+  }
+  ctx.fillStyle = "rgba(0,0,0,.25)";
+  ctx.beginPath(); ctx.ellipse(2, 5, 21, 12, 0, 0, TAU); ctx.fill();
+  // hull
+  ctx.fillStyle = k.color;
+  ctx.beginPath(); ctx.ellipse(0, 0, 21, 12.5, 0, 0, TAU); ctx.fill();
+  ctx.strokeStyle = "rgba(0,0,0,.35)"; ctx.lineWidth = 2; ctx.stroke();
+  // tail fin
+  ctx.beginPath(); ctx.moveTo(-18, 0); ctx.lineTo(-30, -11); ctx.lineTo(-27, 0); ctx.lineTo(-30, 11); ctx.closePath();
+  ctx.fillStyle = k.color; ctx.fill();
+  // cockpit + driver head
+  ctx.fillStyle = "#123"; ctx.beginPath(); ctx.ellipse(-2, 0, 10, 7.5, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = k.isPlayer ? "#e63946" : "#f4e3c1";
+  ctx.beginPath(); ctx.arc(1, 0, 6.4, 0, TAU); ctx.fill();
+  if (k.isPlayer) { // Nathan's black sunglasses
+    ctx.fillStyle = "#0a0a0a"; ctx.fillRect(1, -6.4, 6.5, 12.8);
+    ctx.fillRect(-4, -1.4, 5, 2.8);
+  } else {
+    ctx.fillStyle = "#123"; ctx.beginPath(); ctx.arc(4.5, -2.6, 1.5, 0, TAU); ctx.arc(4.5, 2.6, 1.5, 0, TAU); ctx.fill();
+  }
+  ctx.restore();
+  if (k.shield > 0) {
+    ctx.beginPath(); ctx.arc(x, y, 27 + Math.sin(t * 6) * 2, 0, TAU);
+    ctx.strokeStyle = "rgba(168,230,255,.9)"; ctx.lineWidth = 3; ctx.stroke();
+  }
+  if (k.ink > 0) {
+    ctx.fillStyle = "rgba(20,10,40,.55)";
+    ctx.beginPath(); ctx.arc(x, y, 24, 0, TAU); ctx.fill();
+  }
+  ctx.fillStyle = k.isPlayer ? "#fff" : "rgba(255,255,255,.75)";
+  ctx.font = (k.isPlayer ? "bold " : "") + "12px system-ui"; ctx.textAlign = "center";
+  ctx.fillText(k.name, x, y - 24);
+}
+function drawHud() {
+  const p = karts[0];
+  ctx.textAlign = "left"; ctx.fillStyle = "rgba(4,32,48,.72)";
+  ctx.fillRect(16, 14, 252, 104);
+  ctx.fillStyle = "#fff"; ctx.font = "bold 30px system-ui";
+  ctx.fillText("P" + playerPos() + " / 8", 30, 52);
+  ctx.font = "19px system-ui";
+  ctx.fillText("Lap " + Math.min(3, p.lap) + " / 3", 30, 80);
+  ctx.fillText("Item: " + (p.item || "—"), 30, 106);
+  ctx.textAlign = "right"; ctx.font = "bold 22px system-ui";
+  ctx.fillText(raceTime.toFixed(1) + "s", W - 26, 44);
+  // minimap
+  ctx.fillStyle = "rgba(4,32,48,.72)"; ctx.fillRect(W - 206, 52, 192, 112);
+  ctx.save(); ctx.translate(W - 200, 56); ctx.scale(0.14, 0.14);
+  roadPath(0); ctx.strokeStyle = "#a8e6ff"; ctx.lineWidth = 30; ctx.stroke();
+  for (const k of karts) {
+    const at = trackAt(k.prog);
+    ctx.fillStyle = k.isPlayer ? "#fff" : k.color;
+    ctx.beginPath(); ctx.arc(at.x, at.y, k.isPlayer ? 34 : 24, 0, TAU); ctx.fill();
+  }
+  ctx.restore();
+  if (banner && bannerT > 0) {
+    ctx.textAlign = "center"; ctx.fillStyle = "#fff";
+    ctx.font = "bold 44px system-ui";
+    ctx.shadowColor = "rgba(0,0,0,.6)"; ctx.shadowBlur = 10;
+    ctx.fillText(banner, W / 2, 120); ctx.shadowBlur = 0;
+  }
+}
+function drawTitle(t) {
+  ctx.textAlign = "center";
+  ctx.fillStyle = "rgba(4,32,48,.55)"; ctx.fillRect(0, 150, W, 330);
+  ctx.fillStyle = "#ffd166"; ctx.font = "bold 84px system-ui";
+  ctx.fillText("BETTA KART", W / 2, 262);
+  ctx.fillStyle = "#fff"; ctx.font = "bold 34px system-ui";
+  ctx.fillText("Aquarium Grand Prix", W / 2, 316);
+  ctx.font = "21px system-ui"; ctx.fillStyle = "#cfeeff";
+  ctx.fillText("Nathan the sunglasses betta vs 7 rival karts — 3 laps around the tank", W / 2, 362);
+  ctx.fillText("Arrow keys / WASD drive · Space uses an item · grab ? bubbles, hit the chevrons", W / 2, 396);
+  if (Math.sin(t * 3.4) > -0.25) {
+    ctx.fillStyle = "#fff"; ctx.font = "bold 27px system-ui";
+    ctx.fillText("Press Enter to race", W / 2, 448);
+  }
+}
+function drawCountdown() {
+  ctx.textAlign = "center"; ctx.fillStyle = "#fff";
+  ctx.font = "bold 130px system-ui";
+  ctx.shadowColor = "rgba(0,0,0,.6)"; ctx.shadowBlur = 16;
+  ctx.fillText(countT > 0.4 ? String(Math.ceil(countT - 0.2)) : "GO!", W / 2, H / 2 + 44);
+  ctx.shadowBlur = 0;
+}
+function drawResults() {
+  ctx.fillStyle = "rgba(4,32,48,.78)"; ctx.fillRect(W / 2 - 250, 150, 500, 400);
+  ctx.textAlign = "center"; ctx.fillStyle = "#ffd166"; ctx.font = "bold 40px system-ui";
+  ctx.fillText("Results", W / 2, 208);
+  ctx.font = "23px system-ui";
+  standings().forEach((k, i) => {
+    ctx.fillStyle = k.isPlayer ? "#fff" : "#cfeeff";
+    const tag = k.finished ? k.finishTime.toFixed(1) + "s" : "lap " + Math.min(3, k.lap);
+    ctx.fillText((i + 1) + ".  " + k.name + "   " + tag, W / 2, 256 + i * 36);
+  });
+  ctx.fillStyle = "#fff"; ctx.font = "bold 22px system-ui";
+  ctx.fillText("Press Enter to race again", W / 2, 256 + 8 * 36);
+}
+
+// ---------- main loop ----------
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const t = now / 1000;
+  if (state === "countdown") {
+    countT -= dt;
+    if (countT <= 0) { state = "race"; banner = "GO!"; bannerT = 0.9; }
+  } else if (state === "race" || state === "done") {
+    raceTime += dt;
+    for (const k of karts) stepKart(k, dt);
+    for (const b of bubbles) if (b.taken) { b.timer -= dt; if (b.timer <= 0) b.taken = false; }
+    if (bannerT > 0 && bannerT < 90) bannerT -= dt;
+  }
+  drawTank(t);
+  drawTrack();
+  [...karts].sort((a, b) => a.prog - b.prog).forEach(k => drawKart(k, t));
+  if (state === "title") { drawTitle(t); }
+  else {
+    drawHud();
+    if (state === "countdown") drawCountdown();
+    if (state === "done") drawResults();
+  }
+  requestAnimationFrame(frame);
+}
+if (DEMO) {
+  resetRace();
+  state = "race"; countT = 0;
+  // scatter the field mid-race so screenshots show a live grand prix
+  karts.forEach((k, i) => { k.prog = 0.34 + (7 - i) * 0.021; k.speed = k.top; k.lap = 1; });
+  karts[0].item = "Chili Boost";
+  banner = "Lap 1 / 3"; bannerT = 2;
+} else {
+  resetRace(); state = "title";
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
