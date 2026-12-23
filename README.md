@@ -1,8 +1,8 @@
 # Betta Kart — Aquarium Grand Prix
 
-![make.fun competition](https://make.fun/badge/best-kart-racer-game-20261222-1600.svg)
-![make.fun entry](https://make.fun/badge/best-kart-racer-game-20261222-1600/insan165/kart-racer-entry.svg)
-![make.fun](https://make.fun/badge/best-kart-racer-game-20261222-1600/insan165.svg)
+[![make.fun · best-kart-racer-game-20261222-1600](https://make.fun/badge/best-kart-racer-game-20261222-1600.svg)](https://make.fun/bounty/best-kart-racer-game-20261222-1600?utm_source=github&utm_medium=readme&utm_campaign=best-kart-racer-game-20261222-1600)
+[![rank](https://make.fun/badge/best-kart-racer-game-20261222-1600/insan165/kart-racer-entry/rank.svg)](https://make.fun/bounty/best-kart-racer-game-20261222-1600/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-kart-racer-game-20261222-1600)
+[![reward](https://make.fun/badge/best-kart-racer-game-20261222-1600/insan165/kart-racer-entry/reward.svg)](https://make.fun/bounty/best-kart-racer-game-20261222-1600?utm_source=github&utm_medium=readme&utm_campaign=best-kart-racer-game-20261222-1600)
 
 Nathan the sunglasses betta races seven rival karts around a glass
 aquarium circuit: a grid start, three laps, item bubbles (Chili Boost,
